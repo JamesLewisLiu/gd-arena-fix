@@ -16,6 +16,7 @@ struct Config {
     bool disable_side_compositing = true;
     unsigned animation_timing = 0;
     bool note_smoothing = true;
+    bool autoplay = false;
 };
 extern Config config;
 extern HMODULE self, game;

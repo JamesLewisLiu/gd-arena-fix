@@ -2,6 +2,8 @@ name: Build distribution
 
 on:
   push:
+    branches:
+      - 'fix/**'
     tags:
       - '**'
 
@@ -63,6 +65,7 @@ jobs:
           retention-days: 30
 
       - name: Upload release assets
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}

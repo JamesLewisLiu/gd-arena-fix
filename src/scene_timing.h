@@ -19,5 +19,5 @@ std::array<uint32_t, 3> shared_counter_snapshot();
 void finish_shared_counters(const std::array<uint32_t, 3>& before);
 std::vector<DiagnosticHook> scene_timing_hooks();
 std::vector<const target::Patch*> scene_timing_patches();
-std::vector<InlineHook> scene_inline_hooks();
+std::vector<InlineHook> scene_inline_hooks(bool autoplay = false);
 } // namespace gd
