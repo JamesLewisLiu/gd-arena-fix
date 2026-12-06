@@ -6,7 +6,7 @@
 
 ## 安装与启动
 
-1. 从[最新发行版](https://github.com/Avimitin/gd-arena-fix/releases/latest)下载文件名以 `-binary.zip` 结尾的压缩包。
+1. 打开 [main 分支的 Windows 构建](https://github.com/JamesLewisLiu/gd-arena-fix/actions/workflows/build.yml?query=branch%3Amain)，选择最近一次成功的运行，从 **Artifacts** 下载以 `-binary.zip` 结尾的压缩包。
 2. 将 `gd-arena-fix.dll`、`gd-arena-fix.ini` 和配置工具 `gd-arena-config.exe` 放在游戏的 `contents\modules` 目录下。升级时可以保留自己的 INI。
 3. 使用**自定义输出路由**时，在现有的 spice2x 启动命令末尾追加 `-gdalayout 4 -k gd-arena-fix.dll`。使用路由的独占全屏时，请关闭 spice2x 的 **Windowed Mode** 和 **Force Single Adapter**。单屏玩家若要在主屏上使用 spice2x 的触摸屏叠加窗口，请改用 `-gdalayout 1 -k gd-arena-fix.dll`，保留**启用插件**并关闭**自定义输出路由**。设置面板会显示当前由谁管理输出；由 spice2x 管理时，插件仍会应用游戏刷新率和动画设置。
 4. 打开 `gd-arena-config.exe`，在右上角选择 **简体中文**。配置完成后回到右侧的**设置**面板，点击**保存**，再启动或重启游戏。配置工具需要系统安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
@@ -39,6 +39,12 @@
 点击中央显示器，面板顶部会直接显示**游戏渲染**设置。随附的 INI 使用 3840 × 2160、120 Hz、动画插值和平滑音符移动。游戏原始时序为 60 Hz。渲染分辨率也可以选 1280 × 720、1920 × 1080 或 2560 × 1440，以降低 GPU 负载。
 
 **游戏刷新率**控制游戏时序，**输出刷新率**决定独占显示器请求的显示模式。编辑器提供 60、90、120、144、160、240 和 360 Hz。独占模式下，显示器必须支持所选分辨率和刷新率的组合。勾选**使用桌面刷新率**会沿用该显示器当前的刷新率。实际帧率取决于硬件与游戏设置。
+
+## 自动演奏
+
+在 `gd-arena-fix.ini` 的 `[display]` 下设置 `AutoPlay=1` 即可启用内置自动演奏，默认为 `0`。鼓和吉他都会走游戏的 Perfect 判定，鼓会播放谱面音效，吉他长音会持续到谱面指定的终点。吉他 Wailing 在标记音符命中后延迟 15 个 60 Hz 逻辑帧（250 毫秒），提高刷新率也会保留这个延迟。
+
+如果已通过 spice2x 在启动时完整应用 `patches.json` 中适用于 `M32-69435e80_ec980` 的 `AUTOPLAY`，保留 `AutoPlay=0` 即可，插件会自动识别。更改任一设置后请重启游戏。
 
 ## 配置文件与故障排查
 

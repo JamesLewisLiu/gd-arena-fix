@@ -107,15 +107,11 @@ coverage, remaining paths and the reproducible scanner.
 
 ## GitHub Actions
 
-`.github/workflows/build.yml` runs only on tag pushes using `windows-2022`.
-It checks formatting, builds with CMake, runs CTest, packages the binary ZIP,
-and uploads it with the checksum as separate artifacts with 30-day retention.
-After all checks pass, it publishes the binary ZIP to the pushed tag's GitHub
-Release. The checksum is available among the workflow artifacts. Actions are
-pinned to commits and use the built-in `GITHUB_TOKEN` with `contents: write`.
-
-Before tagging a release, update `VERSION` in `package.py` to match the
-release version, since that value determines the ZIP filenames.
+Pushes to `main` and manual runs of `.github/workflows/build.yml` build on
+`windows-2022`. The workflow checks formatting, builds with CMake, runs CTest
+and uploads the binary ZIP and SHA-256 checksum as separate artifacts for 30 days.
+The filename uses `VERSION` from `package.py`. The workflow uses read-only
+repository contents permission.
 
 CI does not run the game or the Direct3D smoke test. Those checks require
 the supported game image or a suitable graphics environment.

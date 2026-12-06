@@ -2,11 +2,12 @@ name: Build distribution
 
 on:
   push:
-    tags:
-      - '**'
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -61,11 +62,3 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
-
-      - name: Upload release assets
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        with:
-          tag_name: ${{ github.ref_name }}
-          fail_on_unmatched_files: true
-          files: |
-            build/release/dist/gd-arena-fix-*-binary.zip

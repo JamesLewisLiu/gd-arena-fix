@@ -40,12 +40,11 @@ conflict if initialization stops.
 
 ## Download and install
 
-1. Open the [latest release](https://github.com/Avimitin/gd-arena-fix/releases/latest)
-   and download the asset ending in **`-binary.zip`**.
+1. Open the latest successful [Windows build on main](https://github.com/JamesLewisLiu/gd-arena-fix/actions/workflows/build.yml?query=branch%3Amain)
+   and download the artifact ending in **`-binary.zip`**.
 2. Extract the archive contents into your game's
    `contents\modules` directory, keeping the files together:
    `gd-arena-fix.dll`, `gd-arena-fix.ini` and `gd-arena-config.exe`.
-   The release provides these three files together in one ZIP.
    Keep your existing INI when upgrading unless you want to restore defaults.
 3. Append this argument to your existing spice2x launch command, keeping your
    other arguments and DLL hooks:
@@ -135,6 +134,7 @@ DisableLive2D=0
 DisableSideCompositing=0
 AnimationTiming=2
 NoteSmoothing=1
+AutoPlay=0
 Diagnostics=0
 ```
 
@@ -147,7 +147,12 @@ Diagnostics=0
 | `DisableSideCompositing` | `0` | Compatibility key for older DLLs. Disabling a side output skips that side's compositing. |
 | `AnimationTiming` | `2` | Above 60 Hz: `0` leaves the game's original animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
 | `NoteSmoothing` | `1` | `0` draws directly from the reported song position. `1` smooths GuitarFreaks and DrumMania note movement above 60 Hz while following song time. Audio playback and hit judgment are unchanged. |
+| `AutoPlay` | `0` | Set to `1` in the INI for automatic Perfect hits, DrumMania chart sounds, GuitarFreaks long notes and Wailing. The Wailing delay is 15 ticks at 60 Hz (250 ms), including at higher refresh rates. |
 | `Diagnostics` | `0` | `1` enables extra note/selection logging and **Ctrl+Shift+F8** screenshots while the game is focused. Captures are saved beside the DLL and may briefly pause rendering. Leave at `0` for normal play. |
+
+If spice2x applies the complete `AUTOPLAY` patch for `M32-69435e80_ec980` at
+startup, leave `AutoPlay=0`. The plugin recognizes that patch automatically.
+Restart the game after changing either setting.
 
 Keys absent from an existing file keep the runtime fallbacks: 1920×1080,
 60 Hz, `AnimationTiming=0`, note smoothing on, both legacy disables on and

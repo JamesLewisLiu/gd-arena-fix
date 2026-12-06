@@ -27,6 +27,7 @@ add_library(minhook STATIC
 target_compile_options(minhook PRIVATE /W3)
 
 add_library(gd-core OBJECT
+    src/autoplay.cpp
     src/platform.cpp
     src/graphics.cpp
     src/overlay_pointer.cpp
@@ -113,6 +114,12 @@ add_dependencies(gd-arena-fix default-ini gd-arena-config)
 if(BUILD_TESTING)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${GD_TEST_DIR}/$<0:>")
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
+    add_executable(gd-autoplay-clock-test tests/autoplay_clock_test.cpp)
+    add_test(NAME autoplay-clock COMMAND gd-autoplay-clock-test)
+    add_executable(gd-autoplay-integration-test tests/autoplay_integration_test.cpp)
+    target_link_libraries(gd-autoplay-integration-test PRIVATE gd-core)
+    add_test(NAME autoplay-integration COMMAND gd-autoplay-integration-test)
+
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)
     target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)
     target_link_libraries(gd-config-editor-test PRIVATE config-editor-model)
