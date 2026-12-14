@@ -1,5 +1,9 @@
 # Development
 
+[Gameplay performance captures](frame-profiling.md) covers the opt-in launcher control, local trace viewer export, resource sampling and optional Windows stack recording.
+
+See the [graphics performance audit](graphics-performance-audit.md) for 144 Hz frame pacing, the shared video transfer path and the opt-in D3D benchmark.
+
 ## Native configuration editor
 
 The C++20 Win32 executable hosts the local cabinet UI in WebView2. CMake downloads the pinned WebView2 SDK at configure time and statically links its loader. The runtime is installed on the user's system. The resource build embeds the UI from `src/config_editor/ui`, its Three.js scene and textures, and license notices. The desktop executable reads monitors and uses `src/config_editor/model.cpp` for INI validation and safe writes.
@@ -14,7 +18,78 @@ $env:NODE_PATH = (Resolve-Path build/ui-tools/node_modules).Path
 node tests/config_editor_ui.cjs
 ```
 
-The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, backups and validation. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena-config.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
+The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, the absence of INI backups, recording requests and validation. Build `gd-config-editor-test` alongside the editor. The test copies it to a temporary game directory as a stand-in for Spice and checks the arguments received through **Save & Start**. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
+
+### Live2D framing investigation
+
+The Delta build computes the bounds of a drawable in `0x1800C30B0`.
+The underlying Cubism model is reached through the game model at offset
+`0x10`, then the framework model at offset `0xA0`. The renderer uses
+`0x180135B50` for the drawable count, `0x180135E90` for per-drawable
+vertex counts and `0x180135ED0` for the XY vertex arrays. The geometry
+is independent of the resolution of the PNG texture atlas.
+
+The draw path at `0x1800B1510` multiplies the model matrix into the
+incoming transform via `0x1800BD630` before handing it to the D3D9
+renderer. The multiplication writes into the incoming matrix. Auto Fit
+supplies a private copy of that matrix, reads the first visible geometry
+using the renderer's dynamic visibility bit and drawable opacity, and
+caches the correction per model instance. The bounds come from geometry
+before clipping, so a visible mesh extending beyond a mask can influence
+the fit. Recomputing every frame would turn pose changes into camera
+movement. Tests cover framing math with synthetic meshes. Check full-body,
+bust and asymmetrical models in the game before release.
+
+### Cabinet navigation input
+
+The P1 update at `0x180430310` publishes the current sample at
+`0x1B04D50E8` and fresh presses 12 bytes later. The native confirm
+predicate at `0x180441FD0` tests held Pink and a fresh combined pick.
+Spice P1 Pick Up maps to bit `0x20` and Pick Down to `0x40`. For login,
+read the cabinet instrument at `0x182823C40` (DrumMania is 0, GuitarFreaks is 1) initialized
+by `0x1801F2170`. The gameplay mode at `0x1808F5540` remains zero during
+card entry until the session setup at `0x1802ECF10` copies that value.
+The navigation layer reads these samples without consuming the game
+input. During custom login, the P fret (Purple, bit `0x10`) alone sends
+Accept on a fresh press. On the play-plan screen this starts the hold.
+Losing focus or changing prompts cancels it. Style, lane and tutorial
+prompts retain the combined pick check.
+
+DrumMania uses the fresh P1 press mask at `0x1B04D50F4` for each strike.
+The nine readers in `dm_tutorial_inputs` use bits 0, 1, 5, 2, 3, 4, 6, 8
+and 7 in lane order. The navigation layer samples these bits at present
+and leaves the sound worker alone. Two separate right-cymbal hits within
+600 ms confirm a play plan. A held bit cannot confirm it.
+
+Song selection already recognizes the bass pedal. `0x1802FF800` encodes
+the pedal press (`0x20`) as command input 1. `0x1802FF400` records it
+and `0x1802FEF90` matches the pair in the table at `0x1808C2C40`.
+`0x1803D9F40` consumes command 1 and calls `0x1802FE1A0` with action 8,
+which sets the touch controller to state 10 (Settings). The plugin
+adds no pointer event for either pedal hit.
+
+### Character preview
+
+The editor uses [Purism Core](https://github.com/SakuraMotion/PurismCore)
+to evaluate the default pose of a Live2D MOC3. CMake fetches a pinned
+archive and links it statically into the editor. Its MIT license is
+embedded as `purism-license.txt`. The game DLL keeps its native Cubism
+runtime. PMX geometry and framing are shared with the DLL.
+
+The editor draws a transparent still on a worker thread. One pending
+request replaces older pending requests, and WebView2 drops stale replies.
+The game initializes the model matrix from the reciprocal canvas width
+at `0x1800C2A10`. For each slot the preview uses placement 6 from the
+table initialized at `0x1800120D0` and the projection in `0x1800AB1D0`.
+The PMX rasterizer culls counterclockwise faces in screen coordinates
+for single-sided materials, matching the D3D9 pass.
+
+CSS applies percentages to the full 1080 × 1920 portrait surface.
+Comparing the jacket corners and facial landmarks in a recording of Rio
+gives an estimated 540 × 960 destination at (−10, −45) in the 1280 × 720
+sample result. Clip after placement so the visible height does not change
+the drag distance or zoom pivot. The score background and rank are
+illustrative layers adapted from a supplied result screenshot.
 
 ## Build
 
@@ -35,7 +110,7 @@ debug symbols. `build.cmd` is a convenience wrapper that sets up the x64 compile
 environment and invokes the same CMake preset. For IDE or local overrides, use
 an ignored `CMakeUserPresets.json`.
 
-The release preset places the DLL, default INI and editor in `build/release/dist/`.
+The release preset places the DLL and INI under `modules/` and the launcher at the root of `build/release/dist/`.
 The packaging target writes its ZIP and checksum alongside them. Developer test
 executables and their disposable INI live in `build/release/tests/`. Linker
 symbols live in `build/release/symbols/`.

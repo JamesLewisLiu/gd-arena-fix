@@ -7,16 +7,29 @@
 #include <string>
 #include <vector>
 #include "game_profile.h"
+#include "key_bindings.h"
+#include "character_paths.h"
+#include "background_paths.h"
 
 namespace gd {
 struct Config {
     unsigned width = 1920, height = 1080, refresh = 60;
     bool diagnostics = false;
+    bool profile_notes = false; // One-shot request, independent of verbose logging.
     bool disable_live2d = true;
     bool disable_side_compositing = true;
     unsigned animation_timing = 0;
     bool note_smoothing = true;
     bool autoplay = false;
+    bool guitar_two_player = false;
+    bool keyboard_navigation = false;
+    bool fast_login = false;
+    bool fast_startup = false;
+    characters::Paths characters;
+    backgrounds::Paths backgrounds;
+    std::array<characters::Placement, std::size(characters::names)> placement{};
+    bool live2d_auto_fit = true;
+    navigation::KeyMap keys;
 };
 extern Config config;
 extern HMODULE self, game;
@@ -28,6 +41,9 @@ void** import_ordinal(HMODULE module, const char* dll, unsigned ordinal);
 std::string sha256_file(const wchar_t* path);
 bool validate_game(HMODULE module);
 void* at(uintptr_t preferred_va);
+template <class T = uint32_t> T& memory(uintptr_t va) {
+    return *static_cast<T*>(at(va));
+}
 // Native function detours that must join the single installation transaction
 // in install_timing_and_present(): every signature is validated before any
 // mutation, and a failure rolls back both the timing patches and these hooks.

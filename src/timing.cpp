@@ -1,13 +1,19 @@
 #include "mod.h"
 #include "autoplay.h"
+#include "frame_profile.h"
+#include "guitar_two_player.h"
 #include "timing_math.h"
 #include "note_diagnostics.h"
 #include "selection_diagnostics.h"
 #include "live2d.h"
+#include "characters.h"
 #include "animations.h"
 #include "timers.h"
 #include "scene_timing.h"
 #include "routing.h"
+#include "navigation.h"
+#include "backgrounds.h"
+#include "startup.h"
 #include "../third_party/minhook/include/MinHook.h"
 #include <intrin.h>
 #include <algorithm>
@@ -87,6 +93,12 @@ static int64_t __fastcall capture_cursor(int channel) {
 
 static int64_t __fastcall present() {
     const double begin = seconds();
+    if (config.backgrounds.enabled() || profile::mode.load(std::memory_order_relaxed) == profile::Mode::Armed)
+        backgrounds::update();
+    if (config.fast_login)
+        navigation::update_login();
+    if (config.keyboard_navigation)
+        navigation::update();
     const bool routed = routing::suppress_legacy_compose();
     bool output_ready = false;
     if (routed) {
@@ -103,12 +115,21 @@ static int64_t __fastcall present() {
     const double composed = seconds();
     const int64_t result = routed ? 0 : original_present();
     const double done = seconds();
+    if (profile::recording()) {
+        profile::record(routed ? "Routed presentation" : "Frame prep", begin, composed);
+        if (!routed)
+            profile::record("Present", composed, done);
+        profile::presented(done);
+    }
     static double last = 0, report_start = 0, total_compose = 0, total_present = 0, max_gap = 0;
     static unsigned frames = 0, ready_frames = 0;
     if (!report_start)
         report_start = done;
-    if (last)
+    if (last) {
+        note_present_interval(done - last);
         max_gap = std::max(max_gap, done - last);
+        backgrounds::record_gap(done - last);
+    }
     last = done;
     ++frames;
     ready_frames += output_ready;
@@ -119,7 +140,8 @@ static int64_t __fastcall present() {
             "ms",
             frames / (done - report_start), ready_frames, frames, max_gap * 1000, total_compose * 1000 / frames,
             total_present * 1000 / frames);
-        if (config.diagnostics)
+        backgrounds::report_uploads();
+        if (config.diagnostics || config.note_smoothing)
             report_note_diagnostics(done - report_start);
         report_animations();
         report_start = done;
@@ -129,6 +151,7 @@ static int64_t __fastcall present() {
     return result;
 }
 static int64_t __fastcall frame(int64_t window, int64_t state, void* arg3) {
+    profile::Scope span{"Game frame"};
     static thread_local double last = 0;
     const double now = seconds();
     begin_timing_frame(last ? now - last : 0);
@@ -155,7 +178,10 @@ static int64_t __fastcall audio(unsigned channel, int index) {
     Capture captured;
     auto previous_capture = pending_capture;
     pending_capture = &captured;
+    const double start_audio = profile::start();
     auto result = original_audio(channel, index);
+    if (start_audio)
+        profile::record("Audio cursor", start_audio, seconds());
     pending_capture = previous_capture;
     if (index >= 0 && index < 2) {
         auto& sample = samples[index];
@@ -269,8 +295,6 @@ void install_timing_and_present() {
         log("GuitarFreaks note projection disabled: caller validation failed; DrumMania remains enabled");
     }
     const auto diagnostics = [] {
-        if (!config.diagnostics && !(config.note_smoothing && gf_projection_callers_valid() && config.refresh > 60))
-            return std::vector<DiagnosticHook>{};
         auto hooks = note_diagnostic_hooks();
         if (config.diagnostics) {
             const auto selection = selection_diagnostic_hooks();
@@ -296,9 +320,19 @@ void install_timing_and_present() {
     const auto timers = timing ? timer_hooks() : std::vector<DiagnosticHook>{};
     for (const auto& hook : timers)
         require_bytes(hook.address, hook.signature);
-    const auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
+    auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
+    auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     const auto autoplay = detect_autoplay(config.autoplay);
     auto inline_hooks = timing ? scene_inline_hooks(autoplay != AutoplayMode::Off) : std::vector<InlineHook>{};
+    guitar::configure(inline_hooks);
+    if (config.guitar_two_player)
+        scenes.push_back(bind_hook(profile.guitar_song_menu, reinterpret_cast<void*>(guitar::song_menu),
+                                   reinterpret_cast<void**>(&guitar::native_menu)));
+    characters::configure(profile, scenes);
+    if (config.fast_startup) {
+        config.fast_startup = startup::configure(profile, scenes, inline_hooks, scene_patches);
+        log(config.fast_startup ? "Fast startup enabled" : "Fast startup unavailable: startup signatures differ");
+    }
     if (timing && (config.note_smoothing || config.diagnostics)) {
         const auto note_hooks = note_inline_hooks();
         inline_hooks.insert(inline_hooks.end(), note_hooks.begin(), note_hooks.end());
@@ -313,7 +347,6 @@ void install_timing_and_present() {
         throw std::runtime_error("DM note clock reader does not reference the profiled raw source");
     for (const auto& hook : scenes)
         require_bytes(hook.address, hook.signature);
-    const auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     for (const auto* patch : scene_patches)
         require_bytes(patch->address, patch->before.copy());
     const auto animations = timing && config.animation_timing ? animation_hooks() : std::vector<DiagnosticHook>{};
@@ -332,7 +365,8 @@ void install_timing_and_present() {
     // Validate the complete transaction, including function detours. Two
     // individually valid signatures must never authorize overlapping writes.
     std::vector<PatchRange> ranges{{profile.present.address, profile.present.signature.length}};
-    for (const auto* group : {&diagnostics, &timers, &scenes, &animations})
+    const std::vector<DiagnosticHook>* groups[] = {&diagnostics, &timers, &scenes, &animations};
+    for (const auto* group : groups)
         for (const auto& hook : *group)
             ranges.push_back({hook.address, hook.signature.size()});
     for (const auto& hook : inline_hooks)

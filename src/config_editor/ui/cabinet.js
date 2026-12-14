@@ -81,10 +81,6 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
   }
   const screenFaces = {};
   const outlines = {};
-  const ownerIcons = {};
-  const spiceIcon = textureLoader.load('./textures/spice2x.ico', () => render());
-  spiceIcon.colorSpace = THREE.SRGBColorSpace;
-  const iconMaterial = new THREE.MeshBasicMaterial({map: spiceIcon, transparent: true});
   function display(role, center, size, yaw = 0, pitch = 0) {
     const frame = new THREE.Group();
     frame.position.set(...center);
@@ -106,11 +102,6 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     outlines[role].userData.role = role;
     screenFaces[role] = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial(), 0, 0, 0.005, frame);
     screenFaces[role].userData.role = role;
-    const iconSize = Math.min(w, h) * 0.62;
-    const icon = mesh(new THREE.PlaneGeometry(iconSize, iconSize), iconMaterial, 0, 0, 0.001, screenFaces[role]);
-    icon.userData.role = role;
-    icon.visible = false;
-    ownerIcons[role] = icon;
   }
 
   // The motor cabinet wraps forward at both ends. A single extruded footprint
@@ -558,7 +549,7 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     const began = performance.now();
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     function step(time) {
-      const t = reduced ? 1 : THREE.MathUtils.clamp((time - began) / 480, 0, 1);
+      const t = reduced ? 1 : THREE.MathUtils.clamp((time - began) / 240, 0, 1);
       const ease = t * t * (3 - 2 * t);
       target.lerpVectors(start.target, endTarget, ease);
       yaw = THREE.MathUtils.lerp(start.yaw, endYaw, ease);
@@ -578,15 +569,13 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
       const focus = role === selectedRole || role === hovered;
       const material = screenFaces[role].material;
       const name = screenArtwork[role];
-      const spiceManaged = name === 'spice2x';
-      ownerIcons[role].visible = spiceManaged;
-      const map = name && !spiceManaged ? photoMaterial(name).map : null;
+      const map = name ? photoMaterial(name).map : null;
       if (map !== material.map) {
         material.map = map;
         material.needsUpdate = true;
       }
-      material.color.setHex(spiceManaged ? 0xe1e7e6 : name ? 0xffffff : 0x888888);
-      outlines[role].material.color.setHex(focus ? 0x38e5b3 : 0x75817e);
+      material.color.setHex(name ? 0xffffff : 0x888888);
+      outlines[role].material.color.setHex(focus ? 0x0a64ff : 0x75818c);
     }
     render();
   }
@@ -600,6 +589,19 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     return ray.intersectObject(root, true)[0]?.object.userData.role || null;
   }
   let drag = null;
+  canvas.addEventListener('keydown', event => {
+    if (selectedRole || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = {ArrowLeft:[-0.08,0], ArrowRight:[0.08,0], ArrowUp:[0,0.04], ArrowDown:[0,-0.04]}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    target.copy(overviewTarget);
+    framing = 0;
+    yaw = THREE.MathUtils.clamp(yaw + step[0], -maxYaw, maxYaw);
+    elevation = THREE.MathUtils.clamp(elevation + step[1], 0.02, 0.38);
+    updateCamera();
+  });
   canvas.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw, elevation, moved: false };
@@ -622,14 +624,14 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     } else {
       const role = roleAt(event);
       if (role !== hovered) { hovered = role; paint(); }
-      canvas.style.cursor = role ? 'pointer' : 'grab';
+      canvas.style.cursor = role || selectedRole ? 'default' : 'grab';
     }
   });
   canvas.addEventListener('pointerup', event => {
     if (!drag || event.pointerId !== drag.id) return;
     const role = !drag.moved && roleAt(event);
     drag = null;
-    canvas.style.cursor = role ? 'pointer' : 'grab';
+    canvas.style.cursor = role || selectedRole ? 'default' : 'grab';
     if (role) onSelect(role);
   });
   canvas.addEventListener('lostpointercapture', () => { drag = null; });

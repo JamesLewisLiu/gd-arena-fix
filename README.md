@@ -2,227 +2,38 @@
 
 [简体中文](README.zh-CN.md)
 
-A GITADORA Delta display and frame-rate mod loaded through spice2x.
+Run **GuitarFreaks** or **DrumMania** on one monitor or route the cabinet screens to separate displays. Arena Fix adds smoother note movement and corrects animation speed above 60 Hz.
 
-## Features
+Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
 
-- The game's own 4K (3840×2160) main rendering by default, plus 720p, 1080p and
-  1440p reduced-render options for weaker GPUs.
-- The packaged configuration uses 120 Hz with animation interpolation and smooth
-  notes. The game's original timing is 60 Hz.
-- Elapsed-time menu countdowns and an audio-based song clock above 60 Hz.
-- Optional animation-speed correction and smoother native animation at higher
-  frame rates (`AnimationTiming`).
-- Optional smoother GuitarFreaks and DrumMania note motion when audio position
-  updates arrive in steps (`NoteSmoothing`).
-- Correct cursor reach across the full screen.
-- Rendering stays independent of presentation: a routed destination rectangle
-  scales the rendered image, so the render size is your choice.
-- Per-side Live2D character switches for routed outputs. The packaged setup keeps
-  the main screen on the primary display with the left, right and touch outputs
-  off until you enable them; a side output that is off skips its optional
-  characters and side compositing copies automatically.
-- Interactive Windows configuration editor (`gd-arena-config.exe`) with selectable
-  3D cabinet screens and English, Simplified Chinese and Traditional Chinese interfaces.
-  The editor uses the Microsoft Edge WebView2 Runtime.
-- Physical output routing on by default: main, left, right and touch can each
-  use a borderless window or exclusive fullscreen on a chosen monitor. Enable
-  any subset for one-, two-, three- or four-monitor layouts; exclusive outputs
-  each need a separate monitor. Switch `[outputs] Enabled=0` to disable the plugin;
-  see [docs/output-routing.md](docs/output-routing.md).
+[Local two-player GuitarFreaks](docs/guitar-two-player.md) is experimental and off by default.
 
-The mod changes memory only; the original game DLL stays intact.
+## Download
 
-Edited copies of the supported GITADORA Delta build can use the same address
-profile when the linked image layout and the code needed by the plugin remain
-compatible. Check `gd-arena-fix.log` for the selected profile or the first
-conflict if initialization stops.
+Open the latest successful [Windows build on main](https://github.com/JamesLewisLiu/gd-arena-fix/actions/workflows/build.yml?query=branch%3Amain) and download the artifact ending in **`-binary.zip`**.
 
-## Download and install
+## Start
 
-1. Open the latest successful [Windows build on main](https://github.com/JamesLewisLiu/gd-arena-fix/actions/workflows/build.yml?query=branch%3Amain)
-   and download the artifact ending in **`-binary.zip`**.
-2. Extract the archive contents into your game's
-   `contents\modules` directory, keeping the files together:
-   `gd-arena-fix.dll`, `gd-arena-fix.ini` and `gd-arena-config.exe`.
-   Keep your existing INI when upgrading unless you want to restore defaults.
-3. Append this argument to your existing spice2x launch command, keeping your
-   other arguments and DLL hooks:
+1. Extract the ZIP beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
+2. Open **`gd-arena.exe`** and choose your game. For a single display, leave only **Center monitor** enabled.
+3. Click **Center monitor** and match **Game refresh rate** to your display. The default is **4K at 120 Hz**. Try 1080p if the frame rate drops.
+4. For single-monitor login and PIN entry, turn on **Key Bindings → Enable keyboard navigation**. Click **Start Game** or **Save & Start**.
 
-   ```bat
-   -gdalayout 4 -k gd-arena-fix.dll
-   ```
+Settings save automatically and take effect on the next launch. If your batch file uses extra flags, add them under [Launch Options](docs/config-gui.md#start-game). Keep passwords in SpiceCfg.
 
-   For one monitor with the Spice2x touch overlay, use `-gdalayout 1 -k gd-arena-fix.dll` and turn off **Custom output routing**. Keep **Enable plugin** on for game refresh and animation timing.
-
-   For exclusive output routing, leave spice2x Windowed Mode and Force Single
-   Adapter off. Choose each monitor and refresh rate in the editor.
-
-4. Double-click `gd-arena-config.exe`, adjust the settings, and
-   click **Save**. The editor writes the INI but never launches or restarts the
-   game. Start the game using your usual script afterwards.
-
-Choose a resolution and refresh rate your display supports. Match any existing
-`-graphics-force-refresh` argument to that rate. In windowed mode, match the
-Windows desktop refresh rate too. Higher-rate modes still need gameplay testing.
-
-For audio setup, see the [spice2x Arena audio guide](https://github.com/spice2x/spice2x.github.io/wiki/GITADORA-Arena-Model#audio).
-With ASIO, try **128 samples or lower** in your audio driver's control panel.
-Choose the smallest supported buffer that plays without crackling or dropouts,
-then restart the game after changing it. With WASAPI, start with the device
-defaults. High-refresh rendering does not require a particular audio buffer size.
-
-Our test environment:
-
-| Component | Configuration |
+| GuitarFreaks | DrumMania |
 | --- | --- |
-| CPU | Intel Core i5-12490F |
-| Audio interface | TOPPING E4x4 Pre, using the TOPPING Pro USB Audio Device ASIO driver |
-| ASIO buffer | **8 samples** |
+| ![GuitarFreaks with the touch screen disabled](docs/images/guitarfreaks.png) | ![DrumMania with all four screens enabled](docs/images/drummania.png) |
 
-If the mod does not activate, check `gd-arena-fix.log` beside the DLL for
-unsupported settings, an unsupported game build, or a conflicting patch.
-Remove this DLL's `-k` argument to stop loading the mod.
+## AutoPlay
 
-To investigate refresh rate or output FPS, play a song and open **Settings → Display diagnostics**. Compare the game's sampled ready-frame rate with the requested refresh, each enabled output's mode, spice2x launch settings and NVIDIA driver limits. Use **Copy report** to share the readings. [Reading the report](docs/config-gui.md#display-diagnostics)
+Set `AutoPlay=1` under `[display]` in `modules/gd-arena-fix.ini` for automatic Perfect hits, DrumMania chart sounds, GuitarFreaks long notes and Wailing. The Wailing delay stays at 250 ms (15 ticks at 60 Hz) even at higher refresh rates.
 
-## Configuration GUI (optional)
+If spice2x applies the complete `AUTOPLAY` patch for `M32-69435e80_ec980` at startup, leave `AutoPlay=0` (the default). The plugin recognizes that patch automatically. Restart the game after changing either setting.
 
-Click a screen on the cabinet or its **Enabled / Disabled** label to zoom in
-and edit that output. The line from each label points to its screen, including
-outputs that are currently off. Close the panel or press **Esc** to return to
-Settings, then **Save** and restart the game.
+## Help
 
-| DrumMania · all four outputs enabled | GuitarFreaks · Touch disabled |
-| --- | --- |
-| ![DrumMania cabinet with four enabled output labels](docs/images/drummania.png) | ![GuitarFreaks cabinet with the touch panel grey and its label marked Disabled](docs/images/guitarfreaks.png) |
+- **Launch problems?** Save a copy of `modules/gd-arena-fix.log` before restarting. Each launch starts a fresh log. The launcher requires [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **Low FPS?** Play a song, then open [Settings → Display Diagnostics](docs/config-gui.md#display-diagnostics).
 
-Double-click `gd-arena-config.exe` beside the DLL, or run:
-
-```powershell
-.\gd-arena-config.exe
-```
-
-Use `--config <path>` to edit another INI. The native Windows editor
-preserves comments and unknown settings,
-backs up existing files when saving changes, and never launches or restarts the
-game or changes Windows display settings. See
-[docs/config-gui.md](docs/config-gui.md) for the controls and limitations.
-
-## INI settings
-
-The packaged `gd-arena-fix.ini` beside the DLL has a `[display]` section for
-game-wide rendering and timing, and an active routing block for the four logical
-outputs. The files must have matching names: `gd-arena-fix.dll` reads
-`gd-arena-fix.ini`. The plugin defaults to
-3840×2160 at 120 Hz with interpolated animation, smooth note movement, diagnostics off
-and both legacy side disables off, with the optional side Live2D characters on.
-Routing is on with the main output on the primary display and the side/touch
-outputs off. Restart the game after changing a setting.
-
-The editor's *Restore game rendering defaults* action restores stock 60 Hz timing and preserves your output layout. The main render resolution is also
-independent of the destination: the default main output scales the 4K image to
-the primary monitor it presents on, and choosing 1080p or 1440p is an
-intentional reduction of GPU work, not a requirement for a smaller screen.
-
-```ini
-[display]
-Width=3840
-Height=2160
-Refresh=120
-DisableLive2D=0
-DisableSideCompositing=0
-AnimationTiming=2
-NoteSmoothing=1
-AutoPlay=0
-Diagnostics=0
-```
-
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `Width` | `3840` | Game default: the main-screen render width. Use one of the resolution pairs below. In routed mode this is the main source resolution; destination rectangles scale that image separately. `1920`/`2560`/`1280` reduce GPU work. |
-| `Height` | `2160` | Game default: the main-screen render height. Use one of the resolution pairs below. |
-| `Refresh` | `120` | Game timing rate in Hz, at least `60`. Above `60`, enables high-refresh timing fixes. Borderless scanout follows the desktop; exclusive routes have their own `Refresh` setting and require a supported display mode. Match game timing to the cadence output's refresh. Actual FPS depends on hardware and spice2x settings. |
-| `DisableLive2D` | `0` | Compatibility key for older DLLs. Use each side output's `RenderLive2D` setting in this version. |
-| `DisableSideCompositing` | `0` | Compatibility key for older DLLs. Disabling a side output skips that side's compositing. |
-| `AnimationTiming` | `2` | Above 60 Hz: `0` leaves the game's original animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
-| `NoteSmoothing` | `1` | `0` draws directly from the reported song position. `1` smooths GuitarFreaks and DrumMania note movement above 60 Hz while following song time. Audio playback and hit judgment are unchanged. |
-| `AutoPlay` | `0` | Set to `1` in the INI for automatic Perfect hits, DrumMania chart sounds, GuitarFreaks long notes and Wailing. The Wailing delay is 15 ticks at 60 Hz (250 ms), including at higher refresh rates. |
-| `Diagnostics` | `0` | `1` enables extra note/selection logging and **Ctrl+Shift+F8** screenshots while the game is focused. Captures are saved beside the DLL and may briefly pause rendering. Leave at `0` for normal play. |
-
-If spice2x applies the complete `AUTOPLAY` patch for `M32-69435e80_ec980` at
-startup, leave `AutoPlay=0`. The plugin recognizes that patch automatically.
-Restart the game after changing either setting.
-
-Keys absent from an existing file keep the runtime fallbacks: 1920×1080,
-60 Hz, `AnimationTiming=0`, note smoothing on, both legacy disables on and
-routing off. Those fallbacks exist so older files keep behaving as before; they
-are not the game defaults. Opening an existing file preserves its settings. Switching the plugin on in the editor upgrades stock 60 Hz and original animation timing to the plugin preset. Click **Save** to write the change.
-
-### Physical output routing (on by default)
-
-The packaged INI presents Main in exclusive fullscreen on the primary display,
-using that monitor's current size and refresh, and keeps Left, Right and Touch
-off. All four routes default to exclusive fullscreen in new configurations;
-choose a separate monitor before enabling another output. Existing saved modes
-are preserved, and older files without `Mode` retain borderless presentation.
-The editor opens with Settings on the right. Its **Enable plugin** switch writes
-`[outputs] Enabled`. Zero or an absent key disables the entire plugin after restart.
-The independent **Custom output routing** switch writes `[outputs] CustomRouting` (default `1`). Settings shows whether GD Arena Fix or Spice2x manages output. With custom routing enabled, the DLL keeps the game's source windows hidden and presents each enabled output
-on its assigned monitor. Geometry rules, environment
-overrides and known limits are documented in
-[docs/output-routing.md](docs/output-routing.md).
-
-Press **F12** to show or hide the spice2x FPS counter on the routed Main screen
-with the default overlay bindings.
-
-```ini
-[outputs]
-Enabled=1
-MissingMonitor=disable
-
-[output.main]
-Enabled=1
-Monitor=primary
-Mode=exclusive
-Refresh=0
-X=0
-Y=0
-Width=0
-Height=0
-Fit=contain
-```
-
-`RenderLive2D` exists only in `[output.left]` and `[output.right]`. It is a
-strict `0`/`1` value and defaults to `1` when absent:
-
-| Value | Meaning |
-| --- | --- |
-| `1` | Draw the optional cabinet characters on that side output when the game asks for them. |
-| `0` | Skip only the optional characters on that side; side compositing copies and the rest of the canvas continue. |
-
-While a side output is off, its optional character work and side compositing
-copies are skipped automatically. Shared animation updates, cleanup and other
-native canvas rendering continue, and the opposite side, main and touch are
-unaffected. A malformed value on an enabled, routed side is reported as a
-validation error and blocks **Save**; a value on a disabled route is preserved
-and ignored.
-
-Supported `Width` / `Height` pairs:
-
-| Output | Width | Height |
-| --- | --- | --- |
-| 720p | `1280` | `720` |
-| 1080p | `1920` | `1080` |
-| 1440p | `2560` | `1440` |
-| 4K | `3840` | `2160` |
-
-The 4K row is the game default. The smaller pairs render less; each one is a
-valid intentional choice on any monitor, because presentation scales the image.
-
-## Building locally
-
-Run `build.cmd` to build the Windows release. To package it, run
-`cmake --build --preset windows-release --target dist-zip`. The DLL, editor,
-default INI, release ZIP and SHA-256 checksum are in `build/release/dist/`.
-See the [development guide](docs/development.md) for prerequisites and tests.
+[Controls](docs/keyboard-navigation.md) · [Displays](docs/output-routing.md) · [Backgrounds](docs/config-gui.md#backgrounds) · [Characters](docs/config-gui.md#characters-experimental) · [INI settings](gd-arena-fix.ini) · [Build and test](docs/development.md#build)

@@ -1,5 +1,8 @@
+#include "frame_profile.h"
+#include "guitar_input.h"
 #include "mod.h"
 #include "config.h"
+#include "navigation.h"
 #include "routing.h"
 #include "routing_bootstrap.h"
 #include <atomic>
@@ -52,6 +55,7 @@ void initialize() {
         return;
     }
     config = read_config(ini);
+    config.profile_notes = profile::requested(ini);
     // Spice-managed output keeps the native side and touch sources available to its overlay.
     if (!routing::requested()) {
         config.disable_live2d = false;
@@ -65,10 +69,26 @@ void initialize() {
     if (!validate_game(game))
         throw std::runtime_error("unrecognized gdxg.dll build or modified PE layout/AVS entry points");
     const auto& profile = target::get();
+    if (config.keyboard_navigation) {
+        const auto& handler = profile.routing.input_wndproc;
+        if (std::memcmp(at(handler.address), handler.signature.storage.data(), handler.signature.length) != 0) {
+            log("Keyboard navigation unavailable: native input handler differs");
+            config.keyboard_navigation = false;
+        } else {
+            log("Single-monitor keyboard navigation enabled");
+        }
+    }
     const auto& site = profile.font_projection_constants;
     if (std::memcmp(at(site.address), site.signature.storage.data(), site.signature.length) != 0)
         throw std::runtime_error("font projection signature mismatch; native rendering cannot initialize");
     std::vector<ExtraHook> extra_hooks;
+    if (config.keyboard_navigation) {
+        const auto& poll = profile.keypad_poll;
+        if (std::memcmp(at(poll.address), poll.signature.storage.data(), poll.signature.length) == 0)
+            extra_hooks.push_back(navigation::keypad_hook());
+        else
+            log("PC numpad fallback unavailable: keypad polling function differs");
+    }
     if (routing::requested()) {
         // Every routed guard is verified before any other patch is applied, so
         // a mismatch fails the whole mod transaction instead of leaving timing
@@ -92,7 +112,8 @@ void initialize() {
             at(routing_profile.window_literal), at(routing_profile.window_topology_return),
             at(routing_profile.window_style_return));
     }
-    log("gd-arena-fix 0.1.20: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    log("gd-arena-fix 0.1.21-beta.2: %ux%u @ %u Hz; native main rendering", config.width, config.height,
+        config.refresh);
     set_transaction_hooks(std::move(extra_hooks));
     install_timing_and_present();
     if (routing::requested()) {
@@ -103,6 +124,8 @@ void initialize() {
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                        reinterpret_cast<LPCWSTR>(&initialize), &pinned);
+    if (config.profile_notes)
+        profile::arm(ini);
     active = true;
     log("Hooks installed. Main logical coordinates: 3840x2160; render target: %ux%u. Runtime gameplay validation is "
         "required.",
@@ -183,4 +206,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH)
         return gd::bootstrap(module) ? TRUE : FALSE;
     return TRUE;
+}
+
+extern "C" __declspec(dllexport) int __cdecl spice_sdk_entry_point(gd::guitar::SdkInit init) {
+    return gd::guitar::connect(init);
 }

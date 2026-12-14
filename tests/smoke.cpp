@@ -1,4 +1,5 @@
 #include "../src/mod.h"
+#include "../src/backgrounds.h"
 #include "../src/timing_math.h"
 #include "../src/config.h"
 #include "../src/live2d.h"
@@ -76,6 +77,7 @@ static void output_resolution_config_test() {
 #include "timing.h"
 #include "scene_timing.h"
 #include "inline_hook.h"
+#include "guitar_two_player_test.h"
 #include "selection_diagnostics.h"
 #include "selection_motion.h"
 #include "note_clock.h"
@@ -665,6 +667,44 @@ static void main_canvas_test(IDirect3DDevice9Ex* device, IDirect3DSurface9* logi
     }
     physical->Release();
 }
+static void background_upload_test(IDirect3DDevice9Ex* device) {
+    using Microsoft::WRL::ComPtr;
+    gd::backgrounds::FrameUpload upload;
+    gd::backgrounds::Frame frame;
+    check(upload.upload(device, frame) == E_INVALIDARG && !upload.get(), "empty background rejected");
+    for (unsigned width : {1920u, 161u}) {
+        frame.width = width;
+        frame.height = width * 9 / 16;
+        frame.pixels.resize(size_t(width) * frame.height * 4);
+        ComPtr<IDirect3DSurface9> target;
+        hr(device->CreateRenderTarget(width, frame.height, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target,
+                                      nullptr),
+           "background test target");
+        for (unsigned i = 0; i < 8; ++i) {
+            // Exercise two full turns of the upload buffers and a padded row pitch.
+            const auto color = uint8_t(20 + i * 25);
+            std::fill(frame.pixels.begin(), frame.pixels.end(), color);
+            frame.pixels[frame.pixels.size() - 4] = 0xee;
+            hr(upload.upload(device, frame), "upload background frame");
+            ComPtr<IDirect3DSurface9> source;
+            hr(upload.get()->GetSurfaceLevel(0, &source), "background texture level");
+            D3DSURFACE_DESC desc{};
+            hr(source->GetDesc(&desc), "background texture descriptor");
+            check(desc.Width == width && desc.Height == frame.height && desc.Pool == D3DPOOL_DEFAULT &&
+                      !(desc.Usage & D3DUSAGE_DYNAMIC),
+                  "background display texture follows frame dimensions");
+            hr(device->StretchRect(source.Get(), nullptr, target.Get(), nullptr, D3DTEXF_LINEAR), "copy background");
+            if (i == 0 || i == 7) {
+                const auto pixels = read_surface(device, target.Get(), desc);
+                check((pixels.front() & 0xffffff) == color * 0x010101u && (pixels.back() & 0xff) == 0xee,
+                      "background readback matches current frame and last pixel");
+            }
+        }
+    }
+    upload = {};
+    check(!upload.get(), "background releases display texture");
+    puts("PASS: staged background upload, buffer reuse, resize and readback");
+}
 static void scaling_test(IDirect3DDevice9Ex* device) {
     IDirect3DSurface9* logical = nullptr;
     hr(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &logical), "logical backbuffer");
@@ -1014,7 +1054,7 @@ static void routing_hook_request_fixture() {
 static void routing_source_contract_fixture() {
     // The native output initialisation publishes the same client-derived size
     // into the presentation parameters and the 56-byte record. The production
-    // contract must restore both, and hide the rebuilt native window.
+    // contract must restore both and hide only disabled output windows.
     const auto& routing = gd::target::get().routing;
     auto* table_global = static_cast<uint8_t*>(gd::at(routing.role_table));
     auto* vector_global = static_cast<uint8_t*>(gd::at(routing.record_vector));
@@ -1042,7 +1082,7 @@ static void routing_source_contract_fixture() {
     *reinterpret_cast<unsigned*>(first + 36) = 720;
     // Native output initialisation grows the vector one slot at a time while
     // the global count is already four: every incremental step must still be
-    // corrected and its native window hidden.
+    // corrected without hiding the enabled main window.
     const unsigned expected_widths[4] = {3840, 1080, 1080, 800};
     const unsigned expected_heights[4] = {2160, 1920, 1920, 1280};
     for (unsigned slot = 0; slot < 4; ++slot) {
@@ -1069,10 +1109,16 @@ static void routing_source_contract_fixture() {
           "main source parameters keep the 3840x2160 logical size");
     check(*reinterpret_cast<unsigned*>(first + 32) == 3840 && *reinterpret_cast<unsigned*>(first + 36) == 2160,
           "record dimensions agree with the presentation parameters");
-    check(IsWindowVisible(native) == FALSE, "rebuilt native window is hidden immediately");
+    check(IsWindowVisible(native) != FALSE, "enabled main window remains available for presentation");
+    HWND disabled = CreateWindowExW(0, L"STATIC", L"disabled output", WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, nullptr,
+                                    nullptr, GetModuleHandleW(nullptr), nullptr);
+    check(disabled != nullptr && IsWindowVisible(disabled), "disabled role has a visible window before routing");
+    *reinterpret_cast<HWND*>(records + 64 + 56) = disabled;
     parameters.BackBufferWidth = 1280;
     parameters.BackBufferHeight = 720;
     gd::routing::detail::apply_source_contract(reinterpret_cast<int64_t>(&parameters), 1);
+    check(!IsWindowVisible(disabled), "disabled left output window is hidden");
+    DestroyWindow(disabled);
     check(parameters.BackBufferWidth == 1080 && parameters.BackBufferHeight == 1920,
           "left source parameters keep the 1080x1920 logical size");
     check(*reinterpret_cast<unsigned*>(records + 64 + 56 + 32) == 1080 &&
@@ -1086,8 +1132,7 @@ static void routing_source_contract_fixture() {
     DestroyWindow(native);
     VirtualFree(table, 0, MEM_RELEASE);
     VirtualFree(records, 0, MEM_RELEASE);
-    puts("PASS: routed output-init contract keeps presentation parameters and record dimensions in step and hides "
-         "the rebuilt native window");
+    puts("PASS: routed output dimensions and enabled/disabled native window visibility");
 }
 static void routing_auxiliary_chain_fixture() {
     // Production predicate for the auxiliary GetSwapChain denial.
@@ -1418,7 +1463,7 @@ static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
     return 0;
 }
 static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, unsigned animations,
-                        bool disable_side_compositing, bool note_smoothing) {
+                        bool disable_side_compositing, bool note_smoothing, bool guitar_two_player) {
     const auto image_hash = gd::sha256_file(path);
     check(gd::target::select(image_hash), "supported game file selects one central address profile");
     std::ifstream file(path, std::ios::binary);
@@ -1451,6 +1496,16 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     gd::config.disable_side_compositing = disable_side_compositing;
     gd::config.animation_timing = animations;
     gd::config.note_smoothing = note_smoothing;
+    gd::config.guitar_two_player = true;
+    std::vector<gd::InlineHook> guitar_hooks;
+    gd::guitar::configure(guitar_hooks);
+    gd::config.guitar_two_player = guitar_two_player;
+    const auto& entry = gd::target::get().entry_single_store;
+    const auto* store = static_cast<const uint8_t*>(gd::at(entry.address));
+    int32_t displacement;
+    memcpy(&displacement, store + 2, sizeof(displacement));
+    check(store + 6 + displacement == gd::at(gd::target::get().entry_single_flag),
+          "native Guitar entry writes the profiled single-player flag");
     for (auto return_va : gd::target::get().note_position_returns) {
         auto instruction = static_cast<const uint8_t*>(gd::at(return_va)) - 5;
         int32_t relative;
@@ -1528,6 +1583,11 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
             patch_sites.push_back(patch->address);
         for (const auto& hook : gd::scene_inline_hooks())
             patch_sites.push_back(hook.site->address);
+        if (guitar_two_player) {
+            patch_sites.push_back(gd::target::get().guitar_song_menu.address);
+            for (const auto& hook : guitar_hooks)
+                patch_sites.push_back(hook.site->address);
+        }
         const auto dm_note_hooks = gd::note_inline_hooks();
         check(dm_note_hooks.size() == 5, "Diagnostics includes all DM note clock sites in timing transactions");
         for (const auto& hook : dm_note_hooks)
@@ -1575,7 +1635,20 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     }
     routing_seam_fixture();
     routing_transaction_fixture();
+    verify_entry_count(false);
+    verify_guitar_lanes(false);
     gd::install_timing_and_present();
+    const auto verify_guitar_site = [&](const gd::target::Site& site) {
+        const bool unchanged = memcmp(gd::at(site.address), site.signature.storage.data(), site.signature.length) == 0;
+        check(unchanged != guitar_two_player, "Guitar 2P switch controls each hook site");
+    };
+    verify_guitar_site(gd::target::get().guitar_song_menu);
+    for (const auto& hook : guitar_hooks)
+        verify_guitar_site(*hook.site);
+    verify_entry_count(guitar_two_player);
+    verify_guitar_lanes(guitar_two_player);
+    puts(guitar_two_player ? "PASS: Guitar 2P enabled, all hook sites installed"
+                           : "PASS: Guitar 2P disabled, all hook sites unchanged");
     selection_diagnostics_test();
     native_selection_motion_test();
     native_selection_motion_test(true);
@@ -1759,6 +1832,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (argc == 2 && wcscmp(argv[1], L"--test-inline-hook") == 0) {
             inline_hook_test();
+            guitar_two_player_test();
             return 0;
         }
         if (argc == 2 && wcscmp(argv[1], L"--test-animation-clock") == 0) {
@@ -1794,7 +1868,8 @@ int wmain(int argc, wchar_t** argv) {
             return verify_image(
                 argv[2], argc >= 4 && wcstoul(argv[3], nullptr, 10) != 0,
                 argc >= 5 ? wcstoul(argv[4], nullptr, 10) : 120, argc >= 6 ? wcstoul(argv[5], nullptr, 10) : 2,
-                argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0);
+                argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0,
+                argc < 9 || wcstoul(argv[8], nullptr, 10) != 0);
         if (argc >= 2 && wcscmp(argv[1], L"--rendering") == 0) {
             check(argc == 4 || argc == 5, "usage: --rendering WIDTH HEIGHT [discard|copy|flip]");
             output_width = gd::config.width = wcstoul(argv[2], nullptr, 10);
@@ -1863,6 +1938,7 @@ int wmain(int argc, wchar_t** argv) {
                                    &device),
            "hooked CreateDeviceEx");
         check_input_extent(window, true);
+        background_upload_test(device);
         scaling_test(device);
         if (direct_swapchain)
             direct_backbuffer_present_test(device, native_smoke_effect, fixture_backbuffer_count);

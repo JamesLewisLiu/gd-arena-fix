@@ -208,7 +208,7 @@ struct Profile {
     uintptr_t raw_cursor, afp_return, afp_import;
     uintptr_t audio_format, audio_main, audio_alternate, song_previous, song_raw, song_output, scene_pointer;
     uintptr_t menu_subtick, menu_seconds, menu_paused, play_mode, play_ticks, play_paused;
-    uintptr_t game_mode_pointer, dm_effects, dm_judgments, note_options;
+    uintptr_t game_mode_pointer, dm_effects, dm_judgments, note_options, machine_class;
     // Supporting native routines/globals used by the isolated game-image tests.
     uintptr_t song_reset;
     Site filter_division0, filter_division1;
@@ -451,12 +451,56 @@ struct Profile {
     // Passive probes for the shared main/touchscreen song selection controller.
     Site selection_request, selection_update;
     uintptr_t selection_owner, selection_index, selection_pending;
+    uintptr_t movie_texture, movie_canvas, chart_level, chart_rookie;
+    uintptr_t song_picture, texture_lookup, texture_names, texture_regions, texture_handles;
     Site selection_ready;
     uintptr_t selection_motion;
     uint32_t selection_ready_frame;
     const char *selection_idle_label, *selection_move_label;
     Site category_ready;
     uintptr_t category_motion;
+    // Main-screen navigation. See docs/touchscreen-scenes.md.
+    uintptr_t attract_state, common_action, entry_panel, entry_gate, volume_visible, volume_blocking;
+    uintptr_t entry_step_p1, premium_timer;
+    uintptr_t card_check_step, registration_step, pin_step, board_step, login_notice_step;
+    uintptr_t entry_payment_update, entry_message;
+    uintptr_t volume_enabled, volume_open, play_panel, play_sequence, play_frame, play_rules, restart_blocked;
+    Site keypad_poll;
+    uintptr_t cabinet_instrument, p1_instrument_input;
+    Site guitar_hud_init, guitar_hud_ready, guitar_skin_init;
+    Site guitar_mix_store;
+    uintptr_t guitar_mix, guitar_p2_tilt;
+    std::array<Site, 5> guitar_hud_checks;
+    std::array<Site, 2> guitar_common_load;
+    uintptr_t guitar_register;
+    Site guitar_input_tail;
+    std::array<Site, 2> guitar_card_readers;
+    std::array<Site, 4> guitar_style;
+    uintptr_t guitar_option_set;
+    Site guitar_song_menu, guitar_open_options;
+    uintptr_t guitar_options;
+    Site guitar_login_dispatch;
+    uintptr_t guitar_login_next;
+    uintptr_t guitar_input_fold;
+    Site entry_single_store, guitar_layout_init, guitar_lane_back, guitar_lane_front;
+    uintptr_t guitar_layout, guitar_lane_origin, guitar_projection;
+    uintptr_t entry_single_flag, entry_machine, entry_session;
+    uintptr_t entry_count_begin, entry_count_end, entry_instrument_source;
+    // Optional startup acceleration. The reader retry branch has its own
+    // comparison and must keep its original threshold.
+    Site startup_texture, startup_probe_path, startup_retry;
+    Patch startup_reader_success, startup_coin_delay;
+    uintptr_t startup_phase, startup_group_phase, startup_queue, startup_machine_stage;
+    Site boot_dispatch, boot_session, boot_data, session_peer, startup_fonts, glyph_measure, glyph_draw;
+    uintptr_t boot_index, boot_session_state, glyph_import;
+    Site boot_session_clock, boot_network, queue_service, queue_events, group_update;
+    uintptr_t boot_session_age, network_phase, group_state, group_index, queue_events_busy;
+    Site boot_machine;
+    Patch machine_delay;
+    Site boot_eamuse;
+    uintptr_t eamuse_phase;
+    Site cubism_read, cubism_release, cubism_model, cubism_draw, moc_check, game_alloc, game_string_free;
+    Site drawable_count, drawable_flags, drawable_opacity, drawable_sizes, drawable_xy;
     // Physical output routing (native -WINDOW bootstrap, role identity and the
     // presentation seams verified in analysis/ROUTING-SEAMS.txt).
     RoutingProfile routing;
@@ -748,6 +792,7 @@ inline constexpr Profile delta{
     .dm_effects = 0x182F55B98,
     .dm_judgments = 0x1B04C3784,
     .note_options = 0x1808C4A50,
+    .machine_class = 0x182927B78,
     .song_reset = 0x180287190,
     .filter_division0 = {0x180287060, {0xc5, 0xf2, 0x5e, 0x15, 0x24, 0x19, 0x3e, 0x00}},
     .filter_division1 = {0x180287133, {0xc5, 0xf2, 0x5e, 0x15, 0x51, 0x18, 0x3e, 0x00}},
@@ -1968,6 +2013,19 @@ inline constexpr Profile delta{
     .selection_owner = 0x1808f5008,
     .selection_index = 0x1b04c77a0,
     .selection_pending = 0x1b04c7818,
+    // Native 3302 x 1080 system movie texture allocated in the movie manager.
+    .movie_texture = 0x195E17050,
+    // sub_180176C20 splits this render target into main, left and right.
+    .movie_canvas = 0x181493718,
+    // sub_180339E30 reads this chart number and the Rookie flag for score labels.
+    .chart_level = 0x1B04C77D8,
+    .chart_rookie = 0x1B04C782C,
+    // sub_1802878A0 caches IMG_BK00 for songs with a still background.
+    .song_picture = 0x1B008B470,
+    .texture_lookup = 0x180416210,
+    .texture_names = 0x1B05C9280,
+    .texture_regions = 0x1B0515280,
+    .texture_handles = 0x18123B540,
     .selection_ready = {0x1803eccc8, {0x81, 0xf9, 0xa4, 0x01, 0x00, 0x00}},
     .selection_motion = 0x1803ecc70,
     .selection_ready_frame = 420,
@@ -1975,6 +2033,143 @@ inline constexpr Profile delta{
     .selection_move_label = "move",
     .category_ready = {0x1803edaa1, {0x81, 0xf9, 0xa4, 0x01, 0x00, 0x00}},
     .category_motion = 0x1803eda50,
+    .attract_state = 0x1AEEEBC68,
+    .common_action = 0x182EFA648,
+    .entry_panel = 0x182F4A200,
+    .entry_gate = 0x182F4A2C8,
+    .volume_visible = 0x182EFA2C1,
+    .volume_blocking = 0x182EFA2CE,
+    .entry_step_p1 = 0x1B008E808,
+    .premium_timer = 0x182EFA680,
+    .card_check_step = 0x1B008C9C4,
+    .registration_step = 0x1B008DE4C,
+    .pin_step = 0x1B008DFA8,
+    .board_step = 0x1B008E0C4,
+    .login_notice_step = 0x182F4B150,
+    .entry_payment_update = 0x1802C0A70,
+    .entry_message = 0x1802C7070,
+    .volume_enabled = 0x182EFA568,
+    .volume_open = 0x182EFA569,
+    .play_panel = 0x1B04C2D80,
+    .play_sequence = 0x1B008B580,
+    .play_frame = 0x1B008B588,
+    .play_rules = 0x1808C49E0,
+    .restart_blocked = 0x18292A20C,
+    .keypad_poll = {0x180234AC0, {0x48, 0x63, 0xc1, 0x48, 0x8d, 0x15, 0xf6, 0x46, 0xd9, 0x2f}},
+    .cabinet_instrument = 0x182823C40,
+    .p1_instrument_input = 0x1B04D50E8,
+    .guitar_hud_init = {0x180289F05, {0x48, 0x89, 0x7c, 0x24, 0x50}},
+    .guitar_hud_ready = {0x18028966F, {0x81, 0x7a, 0x10, 0, 0x40, 0, 0}},
+    .guitar_skin_init = {0x1803C1ADC, {0xC6, 0x80, 0x53, 0x1D, 0, 0, 0}},
+    .guitar_mix_store = {0x1801B68D3, {0x89, 0x3D, 0x4F, 0x03, 0xC8, 0x15}},
+    .guitar_mix = 0x195E36C28,
+    .guitar_p2_tilt = 0x1B04D3458,
+    .guitar_hud_checks = {{{0x1802899E0, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x180289C34, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x180289D09, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x1803713AE, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x180372D23, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}}}},
+    .guitar_common_load = {{{0x1801F9B65, {0xE8, 0xE6, 0xF4, 0xF8, 0xFF}},
+                            {0x18022BA8F, {0xE8, 0xBC, 0xD5, 0xF5, 0xFF}}}},
+    .guitar_register = 0x180189050,
+    .guitar_input_tail = {0x1804306B2, {0x48, 0x83, 0xC6, 0x14, 0x83, 0xFD, 0x01}},
+    .guitar_card_readers = {{{0x1801E6487, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}},
+                             {0x180234586, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}}}},
+    .guitar_style = {{{0x18033D636, {0xE8, 0x25, 0x47, 0xEB, 0xFF}},
+                      {0x18033D65A, {0xE8, 0x01, 0x47, 0xEB, 0xFF}},
+                      {0x18033D67A, {0xE8, 0xE1, 0x46, 0xEB, 0xFF}},
+                      {0x18033D2C6, {0xE8, 0x95, 0x4A, 0xEB, 0xFF}}}},
+    .guitar_option_set = 0x1801F1D60,
+    .guitar_song_menu = {0x18033F260, {0x40, 0x53, 0x57, 0x48, 0x83, 0xEC, 0x78}},
+    .guitar_open_options = {0x1803DA28A, {0xBA, 0x08, 0x00, 0x00, 0x00}},
+    .guitar_options = 0x1829321A0,
+    .guitar_login_dispatch = {0x180240487, {0x41, 0x0f, 0xb6, 0x06, 0x48, 0x8d, 0x04, 0x40}},
+    .guitar_login_next = 0x1802404DF,
+    .guitar_input_fold = 0x180430687,
+    .entry_single_store = {0x180241C5E, {0x88, 0x0D, 0x9F, 0x83, 0x9D, 0x2F}},
+    .guitar_layout_init = {0x1802B8A8A, {0x41, 0xC6, 0x81, 0x8C, 0x00, 0x00, 0x00, 0x00}},
+    .guitar_lane_back = {0x1802888A5, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}},
+    .guitar_lane_front = {0x180287DE5, {0x81, 0x7A, 0x10, 0x00, 0x40, 0x00, 0x00}},
+    .guitar_layout = 0x1808F55C9,
+    .guitar_lane_origin = 0x1803C19F0,
+    .guitar_projection = 0x1803BD870,
+    .entry_single_flag = 0x1AFC1A003,
+    .entry_machine = 0x182927B78,
+    .entry_session = 0x1AF6C3720,
+    .entry_count_begin = 0x180241C2B,
+    .entry_count_end = 0x180241C8E,
+    .entry_instrument_source = 0x195EE8BB8,
+    .startup_texture = {0x18017E8A0, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x54}},
+    .startup_probe_path = {0x18014D9A5, {0x48, 0x8d, 0x8c, 0x24, 0x60, 0x01, 0x00, 0x00, 0x41, 0xb8, 0xa4, 0x01,
+                                         0x00, 0x00, 0xff, 0x15, 0xbf, 0x74, 0x43, 0x00, 0x85, 0xc0, 0x7f, 0x14}},
+    .startup_retry = {0x18014D9BD, {0xb9, 0x2c, 0x01, 0x00, 0x00, 0xff, 0xc3}},
+    .startup_reader_success = {0x180229B34,
+                               {0x81, 0x3d, 0x0e, 0x51, 0x49, 0x2f, 0xb4, 0, 0, 0},
+                               {0x81, 0x3d, 0x0e, 0x51, 0x49, 0x2f, 0, 0, 0, 0}},
+    .startup_coin_delay = {0x180196AC2, {0xb9, 0xe8, 0x03, 0, 0}, {0xb9, 0x10, 0, 0, 0}},
+    .startup_phase = 0x1AFEC5108,
+    .startup_group_phase = 0x1AFEC37F8,
+    .startup_queue = 0x1808C0468,
+    .startup_machine_stage = 0x182823B80,
+    .boot_dispatch = {0x1801E12B0, {0x48, 0x89, 0x5c, 0x24, 0x8,  0x48, 0x89, 0x74, 0x24, 0x10, 0x57,
+                                    0x48, 0x83, 0xec, 0x20, 0x44, 0x8b, 0x15, 0x66, 0xa9, 0xd0, 0x2e}},
+    .boot_session = {0x180229230, {0x48, 0x89, 0x5c, 0x24, 0x8,  0x48, 0x89, 0x74, 0x24, 0x10, 0x57,
+                                   0x48, 0x83, 0xec, 0x20, 0x44, 0x8b, 0x5,  0xe2, 0x1a, 0x39, 0x2f}},
+    .boot_data = {0x18022B7A0,
+                  {0x40, 0x53, 0x41, 0x57, 0x48, 0x83, 0xec, 0x38, 0x44, 0xf, 0xb6, 0x5, 0x6c, 0x99, 0xc9, 0x2f}},
+    .session_peer = {0x18044D8F0, {0x44, 0xf, 0xb6, 0x1d, 0x48, 0xc0, 0x2b, 0x30, 0x4c, 0x8d, 0x4c, 0x24, 0x8}},
+    .startup_fonts = {0x1800DD1D0,
+                      {0x48, 0x8b, 0xc4, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xec, 0xb0, 0x0, 0x0, 0x0}},
+    .glyph_measure = {0x1800A719B, {0xff, 0x15, 0x5f, 0xcf, 0x4d, 0x0}},
+    .glyph_draw = {0x1800A72E6, {0xff, 0x15, 0x14, 0xce, 0x4d, 0x0}},
+    .boot_index = 0x1AEEEBC2C,
+    .boot_session_state = 0x1AF5BAD28,
+    .glyph_import = 0x180584100,
+    .boot_session_clock = {0x180229263,
+                           {0x8b, 0x05, 0xc3, 0x1a, 0x39, 0x2f, 0x2b, 0xcb, 0x74, 0x0f, 0x3b, 0xcb, 0x0f, 0x85, 0x7b,
+                            1,    0,    0,    0x8b, 0xdf, 0xe9, 0x74, 1,    0,    0,    0x3d, 0xb4, 0,    0,    0}},
+    .boot_network = {0x18022A630,
+                     {0x48, 0x89, 0x5c, 0x24, 0x10, 0x56, 0x48, 0x83, 0xec, 0x20, 0x80, 0x3d, 0xfe, 0xe9, 0xd9, 0x2f}},
+    .queue_service = {0x18017E1B0,
+                      {0x48, 0x83, 0xec, 0x48, 0x48, 0x8b, 0x15, 0xad, 0x22, 0x74, 0, 0x0f, 0xb7, 0x42, 4}},
+    .queue_events = {0x180188780,
+                     {0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30, 0x44, 0x8b, 0x25, 0x17, 0xe6, 0xc0,
+                      0x14}},
+    .group_update = {0x1801F9C50,
+                     {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x20}},
+    .boot_session_age = 0x1AF5BAD2C,
+    .network_phase = 0x1AFEC5120,
+    .group_state = 0x1AFEC37EC,
+    .group_index = 0x1AFEC37F0,
+    .queue_events_busy = 0x194D96DB0,
+    .boot_machine = {0x1801C84E0,
+                     {0x48, 0x8b, 0xc4, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xec, 0x80, 0, 0, 0}},
+    .machine_delay = {0x1801C898D,
+                      {0x83, 0xf8, 0x0a, 0x0f, 0x82, 0xc8, 5, 0, 0},
+                      {0x83, 0xf8, 0x01, 0x0f, 0x82, 0xc8, 5, 0, 0}},
+    .boot_eamuse = {0x1802279F0,
+                    {0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0x8b, 5, 0x37, 0xd6, 0x5a}},
+    .eamuse_phase = 0x1AFEC5060,
+    .cubism_read = {0x1800B2BE0, {0x4c, 0x8b, 0xdc, 0x56, 0x57, 0x41, 0x56, 0x48, 0x81, 0xec, 0xa0, 0, 0, 0}},
+    .cubism_release = {0x1800B2E20,
+                       {0x40, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0xc7, 0x44, 0x24, 0x20, 0xfe, 0xff, 0xff, 0xff}},
+    .cubism_model = {0x1800AB8E0,
+                     {0x48, 0x8b, 0xc4, 0x57, 0x48, 0x81, 0xec, 0xb0, 0, 0, 0, 0x48, 0xc7, 0x44, 0x24, 0x30}},
+    .cubism_draw = {0x1800B1510, {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x60}},
+    .moc_check = {0x18013A390, {0x48, 0x89, 0x5c, 0x24, 8, 0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7c, 0x24, 0x18}},
+    .game_alloc = {0x1800FE090,
+                   {0x48, 0x89, 0x5c, 0x24, 8, 0x57, 0x48, 0x83, 0xec, 0x20, 0x33, 0xdb, 0x48, 0x85, 0xd2, 0x74}},
+    .game_string_free = {0x180020D40, {0xe9, 0x9b, 0xff, 0xff, 0xff, 0xcc, 0xcc, 0xcc}},
+    .drawable_count = {0x180135B50,
+                       {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x29, 0x4c, 0x8d, 0xd, 0x60, 0x48, 0x46, 0}},
+    .drawable_flags = {0x180135B90,
+                       {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0x20, 0x48, 0x46, 0}},
+    .drawable_opacity = {0x180135D50,
+                         {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0x60, 0x46, 0x46, 0}},
+    .drawable_sizes = {0x180135E90,
+                       {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0x20, 0x45, 0x46, 0}},
+    .drawable_xy = {0x180135ED0,
+                    {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0xe0, 0x44, 0x46, 0}},
     .routing = {.window_query_ordinal = 234,
                 .window_query_import = 0x180584f88,
                 .window_literal = 0x18062a040,
@@ -2035,7 +2230,38 @@ inline const Profile& get() {
 // Native layouts currently shared by every supported profile. A build with a
 // changed layout/ABI needs a separately verified layout, not just new addresses.
 namespace layout {
+inline constexpr size_t chart_player_stride = 20;
+inline constexpr size_t region_count = 0x4800, region_stride = 40, region_index = 16;
+inline constexpr size_t texture_owner = 16, texture_object = 8;
+namespace characters {
+inline constexpr size_t loaded = 16, visible = 645, hidden = 920, matrix = 8;
+inline constexpr size_t core_model = 160, model_matrix = 104;
+} // namespace characters
+namespace startup {
+inline constexpr size_t queue_tail = 4, queue_head = 6, queue_error = 56;
+inline constexpr size_t queue_step = 22, queue_index = 24, group_name = 22, texture_table = 96;
+inline constexpr size_t probe_path = 0x160;
+} // namespace startup
+namespace login {
+inline constexpr size_t phase = 0x44d084, players = 0x44d08c, caution_age = 0x44d164;
+inline constexpr size_t session_intro = 0x44d15c, session_board = 0x5568f0;
+inline constexpr size_t player_stride = 0x226820, dispatcher = 72, plan = 184;
+inline constexpr size_t plan_step = 8, checked_in = 12, paid = 13, plan_age = 28;
+inline constexpr size_t card_stride = 216, registration_stride = 176, pin_stride = 144, board_stride = 928;
+inline constexpr size_t board_time = 792, payment_stride = 508, payment_time = 420, free_age = 424;
+} // namespace login
+namespace navigation {
+inline constexpr size_t instrument_presses = 12;
+inline constexpr size_t timed_mode = 28, can_restart = 138;
+inline constexpr size_t premium_progress = 316;
+inline constexpr size_t action_active = 1, action_state = 4;
+inline constexpr size_t style = 45488, lane = 45496, touch_ready = 48;
+inline constexpr size_t style_busy = 264, style_phase = 276, tutorial_page = 256;
+inline constexpr size_t lane_busy = 168, lane_phase = 176;
+inline constexpr size_t touch_controller = 0x3ebc38, touch_state = 0x5708, touch_receiver = 0x5690;
+} // namespace navigation
 namespace selection {
+inline constexpr size_t p2_active = 0x54;
 inline constexpr size_t owner_size = 4111424, stage = 72, enabled = 60, input_mode = 120;
 inline constexpr size_t lock1 = 4111324, lock2 = 4111328, skip1 = 4111345, skip2 = 4111368, main_ui = 4111400;
 inline constexpr size_t valid = 1, ready = 2, direction = 4, continuation = 8, phase = 12, velocity = 16, idle = 20,
@@ -2089,6 +2315,7 @@ inline constexpr size_t battle_size = 0xC00, battle_player_stride = 0xD0, battle
 inline constexpr size_t battle_score_initial = 4, battle_score_goal = 8, battle_score_value = 12;
 inline constexpr size_t battle_score_property0 = 16, battle_score_property1 = 24, battle_score_property2 = 32;
 inline constexpr size_t battle_score_property_display = 4, battle_award_columns = 4;
+inline constexpr size_t result_started = 5;
 inline constexpr size_t result_size = 0x3000, result_queue_count = 20, result_queue_stride = 16,
                         result_queue_delay = 12;
 inline constexpr size_t result_countup_step = 8, result_countup_target = 16, result_countup1_step = 0x2310;
@@ -2102,8 +2329,14 @@ inline constexpr size_t transform_flags = 240, playback_flags = 241, texture = 2
 inline constexpr size_t track_timeline = 16, timeline_end = 6, timeline_scale = 8, texture_ready = 0;
 inline constexpr size_t sprite_object = 0, sprite_active = 12, sprite_frame = 16;
 inline constexpr size_t dm_effect_stride = 184, dm_lanes = 9;
+inline constexpr size_t guitar_skin = 0x1d53, guitar_skin_stride = 12;
+inline constexpr size_t guitar_input_stride = 0x14;
+inline constexpr size_t guitar_options_stride = 0x237098, guitar_option_bytes = 0x100;
+inline constexpr size_t guitar_p2_from_layout = 2, play_layout = 0x89, play_reset = 0x8C;
+inline constexpr size_t entry_instrument = 0x44D088, entry_local_count = 0x44D08C;
 inline constexpr size_t entry_display_cache = 0x551110, entry_fixture_size = 0x556a00, entry_warning_counter = 4;
 inline constexpr size_t note_fade1 = 4188, note_fade2 = 4190;
+inline constexpr size_t note_artwork = 0x1D53, note_artwork_stride = 12;
 // Additional fields needed to exercise native routines in isolated fixtures.
 inline constexpr size_t track_size = 112, track_positions = 24, track_alpha = 56;
 inline constexpr size_t callback_size = 40, callback_function = 8;

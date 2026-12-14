@@ -11,7 +11,7 @@ borderless windows or exclusive fullscreen on selected monitors:
 | `touch` | SMALL, 800x1280 portrait | The only routed window that accepts selection mouse/touch input |
 
 Routing is **restart-applied**. The packaged configuration and the editor's
-new-configuration seed start from a *main-only* routed layout: `[outputs]
+new-configuration seed start from a *main-only* Spice2x layout: `[outputs]
 Enabled=1`, `[output.main]` on `primary` in exclusive fullscreen at the monitor's
 current size and refresh, with `Fit=contain`. All four routes are seeded with
 `Mode=exclusive`; left, right and touch start off. Choose a separate monitor
@@ -26,7 +26,7 @@ independent of where a route presents, so the default main output on the primary
 display scales the 4K image to that monitor. Lower `[display]` resolutions stay
 available to reduce GPU work.
 
-The master plugin switch is `[outputs] Enabled`. If it is absent or zero, the
+Display Studio always enables the plugin and derives its routing mode. For manual launches the master plugin switch is `[outputs] Enabled`. If it is absent or zero, the
 DLL restores its bootstrap imports and skips display, rendering and timing changes.
 With the plugin enabled, `CustomRouting=1` uses saved assignments and `CustomRouting=0` lets Spice2x manage output while retaining game rendering and timing settings. Use `-gdalayout 1` for the Spice2x single-monitor touch overlay. Older configurations default to custom routing. Restart the game after saving.
 
@@ -66,8 +66,8 @@ monitors can still use exclusive fullscreen.
 
 For a latency comparison, start with only Main enabled on a physical 120 Hz
 monitor. Set Main to exclusive fullscreen at 120 Hz and set the game refresh
-to 120 Hz. The router hides the source windows and presents Main with its own
-fullscreen device. In `gd-arena-fix.log`, match the Main monitor to the
+to 120 Hz. The router presents Main through its own fullscreen device on the
+game's CENTER window when available. In `gd-arena-fix.log`, match the Main monitor to the
 `Exclusive output` line and check for `@ 120 Hz Windowed=0 transfer=shared GPU texture`.
 The CPU readback/upload fallback adds a copy through system memory. Even the
 shared-texture path copies and synchronizes each frame, so measure input-to-display
@@ -87,11 +87,20 @@ records, render-target wrapper + native surface), never from window titles,
 dimensions or monitor counts, because spice2x can supply fake swapchains even in
 windowed mode.
 
+The router looks up each window by role and device slot. It reuses the game's
+window if it can position the client area exactly on the rendering thread.
+The game keeps its message loop and window lifetime. The router restores
+window styles and placement after releasing the display devices. Disabled
+roles stay hidden. If a window is missing, shared, incompatible or rejected
+by Direct3D, the router tries a dedicated window with the same display mode.
+Check `First routed main present` in the DLL log for `owner=game` or
+`owner=plugin` and the actual presentation mode.
+
 Borderless presentation uses additional swapchains on the **native** D3D9Ex
 device obtained from a source surface. Exclusive presentation creates a separate
 native D3D9Ex device for each selected monitor, using its implicit fullscreen
 swapchain. It does not use an adapter group or reserve disabled outputs. The
-hidden game device stays windowed so all four logical sources remain available.
+game's rendering device stays windowed so all four logical sources remain available.
 Routed mode never calls the game's present-all, and the legacy main `compose()`
 step is skipped.
 
@@ -120,6 +129,7 @@ DisableSideCompositing=0
 
 [outputs]
 Enabled=1
+CustomRouting=0
 ; disable | primary
 MissingMonitor=disable
 
@@ -186,18 +196,14 @@ would become part of the value and be rejected.
 
 ### Configuration GUI
 
-`gd-arena-config.exe` provides a native Windows editor for these sections,
-monitor selection, identify overlays and rendering settings. Select a screen on
-the cabinet to open its settings in the right panel. It preserves comments and
-unknown settings, backs up changed files, validates strictly and never
-starts the game. Creating a new configuration seeds the main-only layout above;
-opening an existing file never adds or migrates keys. See
-[config-gui.md](config-gui.md).
+Open `gd-arena.exe` beside `spice64.exe`. Select screens on the cabinet to set
+their monitors, modes and geometry. Studio saves valid edits automatically.
+**Launch Options** shows the selected layout. See [Configuration editor](config-gui.md).
 
 | Key | Meaning |
 | --- | --- |
 | `outputs.Enabled` | Strict `0`/`1`. The packaged file ships `1` (main output only). A file with no `[outputs]` section, or `0`, disables the entire plugin. |
-| `outputs.CustomRouting` | `1` (default) assigns outputs through GD Arena Fix. `0` uses Spice2x presentation and ignores saved route settings. |
+| `outputs.CustomRouting` | `1` (legacy fallback) assigns outputs through GD Arena Fix. `0` uses Spice2x presentation and ignores saved route settings. |
 | `outputs.MissingMonitor` | `disable` (default) keeps a route off when its monitor is missing; `primary` resolves it to the primary display and logs that fallback. |
 | `Enabled` | Strict `0`/`1`. While `0` the rest of the section is inert. |
 | `Mode` | `exclusive` in packaged and new configurations, or `borderless`. Existing files without this key retain borderless presentation. Exclusive creates a fullscreen device on the selected monitor only. |
@@ -265,9 +271,12 @@ order. No HDMI/DP role convention is required.
 An exclusive route cannot share its monitor with any other enabled route,
 including a borderless route. The editor rejects such conflicts. If aliases,
 cloning or a missing-monitor primary fallback create a conflict at runtime, all
-conflicting routes stay off and the log explains why. An unsupported mode leaves
-that route off. Successful fullscreen devices release ownership before their
-windows are destroyed; normal shutdown restores the previous desktop modes.
+conflicting routes stay off and the log explains why. If a custom Main mode
+fails, the router retries exclusive fullscreen at that monitor's desktop size
+and refresh rate. This leaves the INI and game timing unchanged. Other failed
+routes stay off. If every resolved output fails to initialize, a dialog offers
+to retry. Missing monitors and deliberate all-off layouts keep waiting for
+display changes. Normal shutdown restores the previous desktop modes.
 
 ### Environment overrides
 
@@ -357,8 +366,8 @@ destination size.
   pointer state); a second contact can neither move nor release the first.
 - The game's own input handler is gated while routing is active: selection
   messages (mouse, double-click, touch) are only accepted from the fixed-extent
-  bridge, so the hidden native output windows (and any synthetic input spice2x
-  forwards to them) can no longer write the shared selection state. Keyboard,
+  bridge. The router translates selection input on the visible Touch window
+  into bridge coordinates and ignores it on other outputs. Keyboard,
   activation, close and lifecycle messages still pass through, and a rejected
   `WM_TOUCH` handle is closed exactly once.
 - Touch-promoted mouse messages are dropped per message using the documented
@@ -367,8 +376,8 @@ destination size.
 - Capture loss, focus loss, `WM_CANCELMODE`, window destruction and route
   teardown all release a held contact.
 - `WM_TOUCH` handles are closed exactly once, including rejected messages.
-- Keyboard, Alt+F4 and close requests are forwarded to the game window; the
-  cadence output window is focusable and the others never activate.
+- Game windows retain their keyboard and close handlers. Dedicated windows
+  forward these messages to the game. The cadence output takes focus.
 - Display changes mark the routing geometry dirty and re-resolve on the device
   thread; a periodic inventory scan (every two seconds) also notices a
   reconnection when routing started with no destination window at all. A route
@@ -416,7 +425,7 @@ exclusive and borderless mode. Custom bindings follow the spice2x configuration.
 
 The router runs the main wrapped swapchain's overlay pass on a fresh copy of
 the game canvas before scaling it to the visible destination. It skips the
-hidden window's physical flip, so the selected destination still sets the
+source swapchain's physical flip, so the selected destination still sets the
 cadence. The DLL's own Ctrl+Shift+F8 capture saves the game canvas beside the
 DLL when `Diagnostics=1` and the game has focus.
 
@@ -434,13 +443,11 @@ process default. Mixed DPI hardware has not been validated.
 
 ## Known limits and pending validation
 
-- The packaged file ships routing **on** (main output only). If routed
-  presentation cannot start on a machine (unsupported device or windowed path,
-  or role-table validation failing), the mod fails closed: it keeps the source
-  windows hidden, logs the reason and presents nothing instead of silently
-  reverting to native windows. Setting `[outputs] Enabled=0` in `gd-arena-fix.ini`
+- The packaged file uses Spice2x for Main alone. For manual testing of the
+  router on one screen use `CustomRouting=1` and `-gdalayout 4`. Setting
+  `[outputs] Enabled=0` in `gd-arena-fix.ini`
   disables the entire plugin after restart.
-- The hidden game device remains windowed. Visible exclusive routes have their
+- The game's rendering device remains windowed. Visible exclusive routes have their
   own native fullscreen devices. Configuration changes require a restart.
 - Four logical outputs require the game itself to expose four native output
   records: the published role table must contain all four roles as unique

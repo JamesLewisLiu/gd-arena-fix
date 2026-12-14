@@ -29,7 +29,15 @@ target_compile_options(minhook PRIVATE /W3)
 add_library(gd-core OBJECT
     src/autoplay.cpp
     src/platform.cpp
+    src/frame_profile.cpp
     src/graphics.cpp
+    src/backgrounds.cpp
+    src/characters.cpp
+    src/model_assets.cpp
+    src/pmx.cpp
+    src/navigation.cpp
+    src/startup.cpp
+    src/startup_fonts.cpp
     src/overlay_pointer.cpp
     src/timing.cpp
     src/routing_config.cpp
@@ -61,10 +69,12 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 d3d9)
+target_link_libraries(gd-core PUBLIC minhook bcrypt user32 comctl32 gdi32 d3d9 d3d11 dxgi dxguid pdh windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
+set_target_properties(gd-arena-fix PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/modules/$<0:>"
+    RUNTIME_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/modules/$<0:>")
 target_link_libraries(gd-arena-fix PRIVATE gd-core)
 # The resource compiler resolves license paths independently of the build tree.
 target_include_directories(gd-arena-fix PRIVATE "${CMAKE_SOURCE_DIR}")
@@ -72,15 +82,16 @@ set_property(SOURCE src/licenses.rc PROPERTY OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/third_party/minhook/LICENSE.txt")
 
 add_custom_target(default-ini ALL
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${GD_OUTPUT_DIR}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${GD_OUTPUT_DIR}/modules"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/gd-arena-fix.ini"
+        "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/modules/gd-arena-fix.ini"
     VERBATIM
 )
-add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp)
+add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp
+    src/config_editor/game_launch.cpp src/config_editor/display_check.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
-target_link_libraries(config-editor-model PUBLIC user32)
+target_link_libraries(config-editor-model PUBLIC user32 shell32 d3d9)
 include(FetchContent)
 FetchContent_Declare(webview2
     URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
@@ -92,16 +103,27 @@ FetchContent_Declare(nvapi
     URL_HASH SHA256=7f3b786c35734df2572ef92f1346a5459c180446b32850026e0208a5eefa6cd5
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(nvapi)
+FetchContent_Declare(purism
+    URL https://codeload.github.com/SakuraMotion/PurismCore/zip/1069334965522df5d0b791e97f01e26b19c45456
+    URL_HASH SHA256=3ae29b52eabfcdb0c1847e114db6b370281dd0f18a7ed777015c098de12de60c
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+set(PURISM_CORE_ABI v5 CACHE STRING "Cubism ABI for preview")
+set(PURISM_CORE_GIT_HASH 1069334965522df5d0b791e97f01e26b19c45456)
+FetchContent_MakeAvailable(purism)
 set(studio_dir "${CMAKE_CURRENT_BINARY_DIR}/studio")
 file(GLOB_RECURSE studio_assets CONFIGURE_DEPENDS src/config_editor/ui/*)
 add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}" "${purism_SOURCE_DIR}"
+    DEPENDS "${purism_SOURCE_DIR}/LICENSE"
     DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt" "${nvapi_SOURCE_DIR}/License.txt"
     VERBATIM)
 add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/diagnose.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
+set_target_properties(gd-arena-config PROPERTIES OUTPUT_NAME gd-arena)
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
+target_sources(gd-arena-config PRIVATE src/model_assets.cpp src/config_editor/character_preview.cpp)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
+    PurismCore windowscodecs windowsapp crypt32 mfplat mfreadwrite mfuuid
     "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 target_link_options(gd-arena-config PRIVATE /MANIFEST:NO /INCREMENTAL:NO)
 target_include_directories(gd-arena-config SYSTEM PRIVATE "${nvapi_SOURCE_DIR}")
@@ -113,6 +135,25 @@ add_dependencies(gd-arena-fix default-ini gd-arena-config)
 
 if(BUILD_TESTING)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${GD_TEST_DIR}/$<0:>")
+    add_executable(gd-navigation-test tests/navigation_test.cpp)
+    target_link_libraries(gd-navigation-test PRIVATE gd-core)
+    add_test(NAME keyboard-navigation COMMAND gd-navigation-test)
+    add_executable(gd-startup-test tests/startup_test.cpp)
+    target_link_libraries(gd-startup-test PRIVATE gd-core)
+    add_test(NAME fast-startup COMMAND gd-startup-test)
+    add_executable(gd-character-test tests/character_test.cpp)
+    target_link_libraries(gd-character-test PRIVATE gd-core)
+    add_test(NAME character-models COMMAND gd-character-test)
+    add_executable(gd-background-test tests/background_test.cpp)
+    target_link_libraries(gd-background-test PRIVATE gd-core)
+    # Timing depends on the physical GPU and driver. Run manually on an idle desktop.
+    add_executable(gd-graphics-benchmark EXCLUDE_FROM_ALL tests/graphics_benchmark.cpp)
+    target_link_libraries(gd-graphics-benchmark PRIVATE gd-core)
+    add_executable(gd-frame-profile-test tests/frame_profile_test.cpp)
+    target_link_libraries(gd-frame-profile-test PRIVATE gd-core)
+    add_test(NAME frame-profile COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/frame_profile_test.py"
+        "$<TARGET_FILE:gd-frame-profile-test>")
+    add_test(NAME backgrounds COMMAND gd-background-test "${CMAKE_SOURCE_DIR}/src/config_editor/ui/textures/result.png")
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
     add_executable(gd-autoplay-clock-test tests/autoplay_clock_test.cpp)
     add_test(NAME autoplay-clock COMMAND gd-autoplay-clock-test)
@@ -158,6 +199,8 @@ if(BUILD_TESTING)
     add_test(NAME output-policy COMMAND gd-routing-test --test-policy)
     add_test(NAME output-resolve COMMAND gd-routing-test --test-resolve)
     add_test(NAME output-input COMMAND gd-routing-test --test-input)
+    add_test(NAME per-launch-log COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/launch_log.py"
+        "$<TARGET_FILE:gd-routing-test>")
     set_tests_properties(output-config output-policy output-resolve output-input PROPERTIES
         WORKING_DIRECTORY "${GD_TEST_DIR}")
     set_tests_properties(config-default config-high-refresh config-side-compositing output-resolutions animation-clock method-lookup timing note-clock note-config note-rendering dm-note-rendering inline-hook
